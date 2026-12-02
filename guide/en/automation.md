@@ -1,33 +1,76 @@
-# Q&A input and Codex automation
+# Q&A collection, instant capture, and multi-tool automation
 
 [简体中文](../automation.md)
 
-## Try it with fictional Q&A
+HumblePen supports two complementary recording paths: **scheduled multi-source collection** (the daily default) and **instant single-entry capture / file import**. Both write into the owner-only `.private/inbox/YYYY-MM-DD.json` snapshot, which any major AI coding tool can organize via `.agents/skills/humblepen-daily/SKILL.md`.
 
-Run `npm ci`, then open a Codex chat for the HumblePen project and send this request.
+## 1. Try it with fictional Q&A (no collector setup needed)
 
-> Run $humblepen-daily with examples/sample-qa.en.json to organize the fictional Q&A for 2026-01-02. Keep the language of the Q&A and leave the changes locally for review.
+Run `npm ci`, then open a chat in any supported AI coding tool (Codex, Claude Code, Antigravity / Gemini CLI, Pi, Cursor) in the HumblePen root:
 
-Expect an update to `SK-001` explaining literal matching and a new note about counting matching lines. Review the skill index and daily summary. Run the same input again and confirm that it adds no duplicate entries.
+> Follow `.agents/skills/humblepen-daily/SKILL.md` (or run `$humblepen-daily` in Codex) with `examples/sample-qa.en.json` for `2026-01-02`. Keep the language of each Q&A, run `npm run sync:index` and `npm run check`, and leave the changes locally for review.
 
-## Import your own Q&A
+Expect an update to `SK-001` explaining literal matching and a new note about counting matching lines. Re-run with the same input and confirm it creates no duplicates.
 
-Prepare a local Markdown or JSON file from an authorized source. For JSON, use the [fictional Q&A](../../examples/sample-qa.en.json) as a template. Interpret the date in `timeZone`. Store the question time, question, and matching answer in each entry. Use `null` when there is no answer. Keep only the excerpts you need. Keep real input outside Git or in the ignored `.private/inbox/` directory. Give the skill the file path and date. It uses the main language of each Q&A. In a mixed batch, it files each entry by its own language.
+## 2. Instant capture and manual import (`npm run capture`)
 
-## Use the read-only Codex collector
-
-Install the Codex CLI and make sure the desktop task can run it and read its visible local history. Run the collector from the HumblePen root.
+When you just solved a tricky issue and want to record it immediately—or want to import exported web chats—write directly into `.private/inbox/YYYY-MM-DD.json`:
 
 ```sh
-node scripts/collect-codex.mjs \
-  --project /path/to/source-project \
+# Capture one Q&A immediately (defaults to today and merges/deduplicates safely)
+npm run capture -- \
+  -q "Why does grep -F treat dots literally?" \
+  -a "Because -F switches grep to fixed-string mode instead of regular expressions." \
+  --timezone Asia/Shanghai
+
+# Import local Markdown, generic JSON, or a ChatGPT conversations.json export
+npm run capture -- \
+  --from /path/to/qa.md \
+  --date 2026-01-02 \
   --timezone Asia/Shanghai
 ```
 
-Repeat `--project` for each authorized project root. It must match the working directory recorded for the session. Add `--archived` to include archived sessions. Use `--date YYYY-MM-DD` to collect a finished day. The default is yesterday in the selected time zone.
+## 3. Multi-source read-only collector (`npm run collect`)
 
-The collector uses the local Codex App Server over standard input and output. It reads interactive sessions in the authorized directories and filters turns by their start time. It extracts the initial user message and final text answer. Import cloud history, other tools, attachments, tool results, and follow-ups within the same turn separately. Use manual import if your CLI version lacks the required timestamps or turn history endpoint.
+If you switch between several AI coding tools during the day, configure authorized sources once in `.private/sources.json` (git-ignored, `chmod 600`) based on [sources.example.json](../../examples/sources.example.json):
 
-The collector prints the count and status, then saves the snapshot in the restricted `.private/inbox/YYYY-MM-DD.json` file. A partial read has status `partial`. A successful read with no results has status `complete` and an empty list. A failed command exits with a nonzero status. Keep actual Q&A snapshots as local files. When AI organizes the material, the configured model service processes selected excerpts. Limit the inputs according to the service's data policy and your authorization. Remove local snapshots when you no longer need them. After changing the task environment, CLI, or account, run the collector manually to verify its coverage.
+```sh
+install -d -m 700 .private
+cp examples/sources.example.json .private/sources.json
+chmod 600 .private/sources.json
+# Edit paths and enable your tools, then verify with a dry run
+npm run collect -- --dry-run
+npm run collect
+```
 
-[Codex App Server documentation](https://learn.chatgpt.com/docs/app-server#threads)
+A single `npm run collect` run queries all enabled adapters, merges and deduplicates yesterday's entries chronologically, and writes one `.private/inbox/YYYY-MM-DD.json`. You can also invoke a single adapter via CLI flags:
+
+```sh
+npm run collect -- \
+  --type claude-code \
+  --project /path/to/source-project \
+  --timezone Asia/Shanghai \
+  --date 2026-01-02
+```
+
+### Supported collector adapters
+
+| Adapter `--type` | Tool | Default read-only source | Authorization boundary |
+| --- | --- | --- | --- |
+| `codex` | OpenAI Codex | Local `codex app-server` JSON-RPC | Exact match against authorized `projects` |
+| `claude-code` | Claude Code | `~/.claude/projects/<slug>/*.jsonl` | Project slug + `cwd` verification |
+| `antigravity` | Antigravity | `~/.gemini/antigravity/brain/<id>/.system_generated/logs/` | Prefers `transcript_full.jsonl`, filters by `projects` (or explicit `allowAllConversations: true`) |
+| `gemini` | Gemini CLI | `~/.gemini/tmp/<hash-or-dir>/chats/*.{json,jsonl}` | Verifies SHA-256 project hash or `.project_root` |
+| `pi` | Pi Coding Agent | `~/.pi/agent/sessions/--<path>--/*.jsonl` | Verifies `session.cwd` and follows active tree branch |
+| `workbuddy` | WorkBuddy | `~/.workbuddy/projects/<slug>/*.jsonl` | Verifies `cwd` and strips `<system-reminder>` tags |
+| `deepseek-harness` | DeepSeek Harness (`dsh`) | `~/.dsh/sessions/<id>/session*.jsonl` | Verifies `cwd`; flags compressed-only `.jsonl.zstd` sessions as `partial` |
+| `jsonl` | Any JSONL harness | Custom `dataDir` and dotted field mapping | Verifies `cwdField` or explicit `allowUnscoped: true` |
+| `command` | Any local script | Executed via `execFile` with `HUMBLEPEN_DATE` and `HUMBLEPEN_TIMEZONE` | Expects standard `{ status, entries }` JSON on stdout |
+
+The legacy `node scripts/collect-codex.mjs --project /path/to/source-project --timezone Asia/Shanghai` command remains fully supported.
+
+## 4. Safety and data boundaries
+
+- Collectors are read-only and print only status and entry counts—never raw Q&A text.
+- Snapshots are written atomically with mode `600` to `.private/inbox/YYYY-MM-DD.json`. Any incomplete turn or partial source marks the merged snapshot `partial`.
+- Remove old `.private/inbox/` snapshots once your notes are reviewed and synced.

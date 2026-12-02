@@ -1,11 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import MiniSearch from 'minisearch'
 import { parseSkill, readLibrary } from '../scripts/content.mjs'
-import { checkContent, checkPrivacy } from '../scripts/check-content.mjs'
+import { checkContent, checkPrivacy, loadPrivateRedactionRules } from '../scripts/check-content.mjs'
+import { syncSkillIndexes } from '../scripts/sync-index.mjs'
+import { searchNotes } from '../scripts/search-notes.mjs'
 import { tokenize } from '../.vitepress/search.mjs'
 
 const note = id => `# ${id}｜示例知识\n\n分类：Linux；关键词：文件。\n\n首次记录：2026-10-13；最近补充：2026-10-13；最近复习：2026-10-13。\n\n**问题：** 怎样恢复已删除文件？\n\n**答案：** 查看文件描述符。\n`
@@ -75,4 +77,98 @@ test('translated notes share an ID and daily summaries require a note in their o
   ].join('\n'))
   assert.equal(checkContent(root).notes, 2)
   assert.equal(readLibrary(root, 'en').updates[0].skills[0].url, '/en/docs/skills/SK-027.html')
+})
+
+test('syncSkillIndexes generates deterministic indexes and checkContent catches missing or orphan entries', t => {
+  const root = mkdtempSync(join(tmpdir(), 'humblepen-sync-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'docs/skills'), { recursive: true })
+  writeFileSync(join(root, 'docs/skills/SK-002.md'), note('SK-002'))
+  writeFileSync(join(root, 'docs/skills/SK-010.md'), note('SK-010'))
+
+  const first = syncSkillIndexes(root)
+  assert.deepEqual(first.updated, ['docs/个人技能记录清单.md'])
+  assert.equal(existsSync(join(root, 'en/docs/skill-index.md')), false)
+  const indexText = readFileSync(join(root, 'docs/个人技能记录清单.md'), 'utf8')
+  assert.ok(indexText.indexOf('SK-002') < indexText.indexOf('SK-010'))
+  assert.deepEqual(syncSkillIndexes(root, { checkOnly: true }).outOfSync, [])
+  assert.equal(checkContent(root).notes, 2)
+
+  writeFileSync(join(root, 'docs/个人技能记录清单.md'), '# 个人技能记录清单\n\n- [SK-002 示例知识](./skills/SK-002.md)\n')
+  assert.throws(() => checkContent(root), /SK-010/)
+  assert.deepEqual(syncSkillIndexes(root, { checkOnly: true }).outOfSync, ['docs/个人技能记录清单.md'])
+
+  writeFileSync(join(root, 'docs/个人技能记录清单.md'), indexText + '- [SK-999 不存在](./skills/SK-999.md)\n')
+  assert.throws(() => checkContent(root), /SK-999/)
+})
+
+test('searchNotes searches Chinese and English notes, supports filters, needs-review, and ID lookup', t => {
+  const root = mkdtempSync(join(tmpdir(), 'humblepen-search-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'docs/skills'), { recursive: true })
+  mkdirSync(join(root, 'en/docs/skills'), { recursive: true })
+  writeFileSync(join(root, 'docs/skills/SK-001.md'), note('SK-001'))
+  writeFileSync(join(root, 'docs/skills/SK-002.md'), [
+    '# SK-002｜排查磁盘句柄',
+    '分类：排错；关键词：lsof、句柄。',
+    '首次记录：2026-10-14；最近补充：2026-10-14；最近复习：2026-10-14',
+    '**问题：** 为什么删除大文件后空间未释放？',
+    '答案尚有细节 **待确认**。',
+  ].join('\n\n') + '\n')
+  writeFileSync(join(root, 'en/docs/skills/SK-002.md'), [
+    '# SK-002 | Inspect open file descriptors',
+    'Category: Troubleshooting | Keywords: lsof, disk.',
+    'First recorded: 2026-10-14 | Last updated: 2026-10-14 | Last reviewed: 2026-10-14',
+    '**Question:** Why is disk space still used after unlinking a large file?',
+    'Exact container behavior: **Needs verification**.',
+  ].join('\n\n') + '\n')
+
+  const zhHits = searchNotes(root, { query: '文件描述符', lang: 'zh' })
+  assert.equal(zhHits.length, 1)
+  assert.equal(zhHits[0].id, 'SK-001')
+
+  const reviewHits = searchNotes(root, { needsReview: true })
+  assert.equal(reviewHits.length, 2)
+  assert.ok(reviewHits.every(item => item.needsVerification))
+
+  const idHits = searchNotes(root, { id: 'sk-002', lang: 'en' })
+  assert.equal(idHits.length, 1)
+  assert.match(idHits[0].content, /unlinking a large file/)
+
+  const categoryHits = searchNotes(root, { category: '排错' })
+  assert.deepEqual(categoryHits.map(item => item.id), ['SK-002'])
+})
+
+test('private redaction rules block custom terms without echoing secrets and enforce strict file permissions', t => {
+  const root = mkdtempSync(join(tmpdir(), 'humblepen-redact-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const privateDir = join(root, '.private')
+  mkdirSync(privateDir, { mode: 0o700 })
+  const rulesFile = join(privateDir, 'redact-rules.json')
+  writeFileSync(rulesFile, JSON.stringify({
+    forbiddenLiterals: ['SecretCodename'],
+    forbiddenPatterns: ['\\bINT-[0-9]{4}\\b'],
+    allowedPaths: ['/dev/null'],
+  }), { mode: 0o600 })
+
+  const rules = loadPrivateRedactionRules(root)
+  assert.doesNotThrow(() => checkPrivacy('将输出重定向到 `/dev/null`。', 'docs/skills/SK-001.md', rules))
+  assert.throws(() => checkPrivacy('不要泄露 /Users/alice/work。', 'docs/skills/SK-001.md', rules), /真实用户目录/)
+  assert.throws(() => checkPrivacy('不要泄露 /srv/app/data。', 'docs/skills/SK-001.md', rules), /绝对目录/)
+
+  assert.throws(
+    () => checkPrivacy('这里出现了 secretcodename。', 'docs/skills/SK-001.md', rules),
+    error => /命中私有脱敏词表/.test(error.message) && !/secretcodename/i.test(error.message),
+  )
+  assert.throws(
+    () => checkPrivacy('Ticket INT-9012 in notes.', 'en/docs/skills/SK-001.md', rules),
+    error => /private redaction rule/.test(error.message) && !/INT-9012/.test(error.message),
+  )
+
+  chmodSync(rulesFile, 0o644)
+  assert.throws(() => loadPrivateRedactionRules(root), /权限过宽/)
+
+  chmodSync(rulesFile, 0o600)
+  writeFileSync(rulesFile, JSON.stringify({ allowedPaths: ['/Users/alice'] }), { mode: 0o600 })
+  assert.throws(() => loadPrivateRedactionRules(root), /受保护/)
 })

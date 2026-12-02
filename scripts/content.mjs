@@ -22,6 +22,7 @@ const noteFormat = {
     question: /\*\*问题：\*\*[ \t]*(.+)/,
     keywords: /关键词：([^\n]+)/,
     partial: /部分记录|待次日补齐/,
+    needsVerification: /\*\*待确认\*\*/,
   },
   en: {
     heading: /^# (SK-\d+) \| (.+)$/m,
@@ -30,6 +31,7 @@ const noteFormat = {
     question: /\*\*Question:\*\*[ \t]*(.+)/,
     keywords: /Keywords: ([^\n]+)/,
     partial: /^\*\*Partial record\.\*\*/m,
+    needsVerification: /\*\*Needs verification\*\*/i,
   },
 }
 
@@ -50,6 +52,7 @@ export function parseSkill(source, file, locale = 'root') {
     first: dates[1], updated: dates[2], reviewed: dates[3],
     question: source.match(format.question)?.[1] || '',
     keywords: source.match(format.keywords)?.[1].replace(/[。.]$/, '') || '',
+    needsVerification: format.needsVerification.test(source),
     url: '/' + prefix + 'docs/skills/' + heading[1] + '.html',
   }
 }

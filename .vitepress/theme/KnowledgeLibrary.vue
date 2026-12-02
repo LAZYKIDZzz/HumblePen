@@ -9,11 +9,31 @@ const { locale, library, labels, prefix } = useLibrary()
 const copy = computed(() => labels.value.home)
 
 const category = ref('')
-watch(locale, () => { category.value = '' })
+const keyword = ref('')
+const onlyNeedsReview = ref(false)
+watch(locale, () => {
+  category.value = ''
+  keyword.value = ''
+  onlyNeedsReview.value = false
+})
 const sort = ref('updated')
+const needsReviewCount = computed(() => library.value.skills.filter(skill => skill.needsVerification).length)
 const skills = computed(() => {
-  const matches = library.value.skills.filter(skill => !category.value || skill.category === category.value)
-  return sort.value === 'id' ? matches.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })) : matches
+  const needle = keyword.value.trim().toLowerCase()
+  const matches = library.value.skills.filter(skill => {
+    if (category.value && skill.category !== category.value) return false
+    if (onlyNeedsReview.value && !skill.needsVerification) return false
+    if (!needle) return true
+    const haystack = `${skill.id} ${skill.title} ${skill.category} ${skill.keywords} ${skill.question}`.toLowerCase()
+    return needle.split(/\s+/).every(term => haystack.includes(term))
+  })
+  if (sort.value === 'id') {
+    return [...matches].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
+  }
+  if (sort.value === 'reviewed') {
+    return [...matches].sort((a, b) => a.reviewed.localeCompare(b.reviewed) || a.id.localeCompare(b.id, undefined, { numeric: true }))
+  }
+  return matches
 })
 const updates = computed(() => library.value.updates.filter(update => update.skills.length).slice(0, 4))
 function openSearch() {
@@ -50,15 +70,32 @@ function openSearch() {
       <div class="directory-toolbar">
         <h2 id="directory-title">{{ copy.directory }} <span>{{ copy.count(skills.length) }}</span></h2>
         <div class="directory-controls">
+          <label class="directory-filter">
+            <span class="sr-only">{{ copy.filter }}</span>
+            <input v-model="keyword" type="search" :placeholder="copy.filterPlaceholder" />
+          </label>
+          <button
+            v-if="needsReviewCount > 0"
+            type="button"
+            class="review-toggle"
+            :class="{ active: onlyNeedsReview }"
+            :aria-pressed="onlyNeedsReview"
+            @click="onlyNeedsReview = !onlyNeedsReview"
+          >
+            {{ copy.needsReviewOnly(needsReviewCount) }}
+          </button>
           <label>{{ copy.topic }} <select v-model="category"><option value="">{{ copy.allTopics }}</option><option v-for="item in library.categories" :key="item">{{ item }}</option></select></label>
-          <label>{{ copy.sort }} <select v-model="sort"><option value="updated">{{ copy.latest }}</option><option value="id">{{ copy.byId }}</option></select></label>
+          <label>{{ copy.sort }} <select v-model="sort"><option value="updated">{{ copy.latest }}</option><option value="id">{{ copy.byId }}</option><option value="reviewed">{{ copy.oldestReviewed }}</option></select></label>
         </div>
       </div>
       <ul class="skill-list">
         <li v-for="skill in skills" :key="skill.id">
           <a :href="withBase(skill.url)" class="skill-entry">
             <span class="skill-number">{{ skill.id }}</span>
-            <div class="skill-content"><h3>{{ skill.title }}</h3><p>{{ skill.question.replaceAll(String.fromCharCode(96), '') }}</p></div>
+            <div class="skill-content">
+              <h3>{{ skill.title }}<span v-if="skill.needsVerification" class="skill-status">{{ copy.needsReviewBadge }}</span></h3>
+              <p>{{ skill.question.replaceAll(String.fromCharCode(96), '') }}</p>
+            </div>
             <div class="skill-meta"><span>{{ skill.category }}</span><time :datetime="skill.updated">{{ skill.updated }}</time></div>
           </a>
         </li>

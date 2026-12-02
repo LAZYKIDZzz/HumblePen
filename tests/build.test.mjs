@@ -55,7 +55,7 @@ async function verifyBuild(t, scenario) {
   writeFileSync(join(english, 'docs/skills/SK-433.md'), [
     '# SK-433 | Check an archive', 'Category: Files | Keywords: archive validation.',
     'First recorded: 2026-01-01 | Last updated: 2026-01-01 | Last reviewed: 2026-01-01',
-    '', 'Use archive validation before restoring a backup.', '',
+    '', 'Use archive validation before restoring a backup. Edge case: **Needs verification**.', '',
   ].join('\n'))
   mkdirSync(join(root, '.vitepress'))
   for (const file of ['config.mts', 'search.mjs', 'theme']) {
@@ -102,6 +102,10 @@ async function verifyBuild(t, scenario) {
   assert.match(enHome, /<html lang="en"/)
   assert.match(enHome, /Recent notes/)
   assert.match(enHome, /Deployment examples/)
+  assert.match(enHome, /type="search"/)
+  assert.match(enHome, /value="reviewed"/)
+  assert.match(enHome, /Needs verification \(1\)/)
+  assert.match(enHome, /class="skill-status"/)
   assert.ok(enHome.includes('href="' + scenario.base + 'en/docs/skills/SK-432.html"'))
   assert.ok(enUpdates.includes('href="' + scenario.base + 'en/daily/2026-01-01.html"'))
   assert.ok(deep.includes('href="' + scenario.base + 'en/docs/skills/SK-432.html" hreflang="en"'))

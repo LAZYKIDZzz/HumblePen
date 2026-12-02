@@ -1,0 +1,13 @@
+{
+  "forbiddenLiterals": [
+    "ExampleCorp",
+    "project-codename-example"
+  ],
+  "forbiddenPatterns": [
+    "\\bEX-[0-9]{4,}\\b"
+  ],
+  "allowedPaths": [
+    "/dev/null",
+    "/etc/hosts"
+  ]
+}

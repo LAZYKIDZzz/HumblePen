@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { TextDecoder } from 'node:util'
-import { checkPrivacy } from './check-content.mjs'
+import { checkPrivacy, loadPrivateRedactionRules } from './check-content.mjs'
 import { checkPlainMarkdown } from './markdown-policy.mjs'
 import { contentLocales, contentLocation, parseSkill, skillPage } from './content.mjs'
 import { isSearchPage } from './site-policy.mjs'
@@ -13,6 +13,7 @@ function git(...args) {
 }
 
 function check() {
+  const privateRules = loadPrivateRedactionRules(root)
   const changes = git('diff', '--cached', '--no-renames', '--name-status', '-z').toString('utf8').split('\0')
   const index = git('ls-files', '--stage', '-z').toString('utf8').split('\0')
   const modes = new Map(index.filter(Boolean).map(record => {
@@ -28,7 +29,7 @@ function check() {
       throw new Error('Unexpected staged path, deletion, or file type. / 暂存区包含非日常 Markdown 更新、删除或特殊文件。')
     }
     const source = decoder.decode(git('show', ':' + path))
-    checkPrivacy(source, path)
+    checkPrivacy(source, path, privateRules)
     checkPlainMarkdown(source, path)
     if (skillPage.test(localizedPath)) parseSkill(source, path.split('/').at(-1), locale)
     count += 1

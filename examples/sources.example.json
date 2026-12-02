@@ -1,0 +1,62 @@
+{
+  "timeZone": "Asia/Shanghai",
+  "sources": [
+    {
+      "name": "codex-main",
+      "type": "codex",
+      "enabled": true,
+      "projects": [
+        "/path/to/source-project"
+      ],
+      "archived": false
+    },
+    {
+      "name": "claude-main",
+      "type": "claude-code",
+      "enabled": true,
+      "projects": [
+        "/path/to/source-project"
+      ]
+    },
+    {
+      "name": "antigravity-main",
+      "type": "antigravity",
+      "enabled": false,
+      "projects": [
+        "/path/to/source-project"
+      ]
+    },
+    {
+      "name": "gemini-cli",
+      "type": "gemini",
+      "enabled": false,
+      "projects": [
+        "/path/to/source-project"
+      ]
+    },
+    {
+      "name": "pi-agent",
+      "type": "pi",
+      "enabled": false,
+      "projects": [
+        "/path/to/source-project"
+      ]
+    },
+    {
+      "name": "workbuddy",
+      "type": "workbuddy",
+      "enabled": false,
+      "projects": [
+        "/path/to/source-project"
+      ]
+    },
+    {
+      "name": "deepseek-harness",
+      "type": "deepseek-harness",
+      "enabled": false,
+      "projects": [
+        "/path/to/source-project"
+      ]
+    }
+  ]
+}
