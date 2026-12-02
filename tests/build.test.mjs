@@ -39,9 +39,8 @@ async function verifyBuild(t, scenario) {
   const english = join(root, 'en')
   mkdirSync(join(english, 'docs/skills'), { recursive: true })
   mkdirSync(join(english, 'daily'))
-  for (const file of ['index.md', 'updates.md']) {
-    cpSync(join(project, 'en', file), join(english, file))
-  }
+  writeFileSync(join(english, 'index.md'), '---\nlayout: page\ntitle: HumblePen\ntitleTemplate: false\n---\n\n<KnowledgeLibrary />\n')
+  writeFileSync(join(english, 'updates.md'), '---\nlayout: page\ntitle: Daily updates\n---\n\n<UpdateLog />\n')
   writeFileSync(join(english, 'docs/skill-index.md'), '# Skill index\n')
   writeFileSync(join(english, 'daily/README.md'), '# Daily updates\n')
   writeFileSync(join(english, 'daily/2026-01-01.md'), [

@@ -1,26 +1,39 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
 import { initLibrary } from '../scripts/init.mjs'
 import { checkContent } from '../scripts/check-content.mjs'
 import { syncSkillIndexes } from '../scripts/sync-index.mjs'
 
-const projectRoot = fileURLToPath(new URL('../', import.meta.url))
-
-function cloneTemplate(t) {
+function makeTemplate(t) {
   const dir = mkdtempSync(join(tmpdir(), 'humblepen-init-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  for (const item of ['index.md', 'updates.md', 'docs', 'daily', 'en', 'examples']) {
-    cpSync(join(projectRoot, item), join(dir, item), { recursive: true })
+  const put = (relPath, content) => {
+    const full = join(dir, relPath)
+    mkdirSync(dirname(full), { recursive: true })
+    writeFileSync(full, content)
   }
+  put('index.md', '---\nlayout: page\ntitle: 烂笔头\ntitleTemplate: false\n---\n\n<KnowledgeLibrary />\n')
+  put('updates.md', '---\nlayout: page\ntitle: 每日更新\n---\n\n<UpdateLog />\n')
+  put('daily/README.md', '# 每日更新\n')
+  put('daily/2026-01-01.md', '# 2026-01-01\n\n- [SK-001 示例](../docs/skills/SK-001.md)\n')
+  put('docs/skills/SK-001.md', '# SK-001｜示例知识\n\n分类：命令行；关键词：示例。\n\n首次记录：2026-01-01；最近补充：2026-01-01；最近复习：2026-01-01\n\n**问题：** 示例问题？\n')
+  put('docs/个人技能记录清单.md', '# 个人技能记录清单\n\n## 命令行\n\n- [SK-001 示例知识](./skills/SK-001.md)\n')
+  put('en/index.md', '---\nlayout: page\ntitle: HumblePen\ntitleTemplate: false\n---\n\n<KnowledgeLibrary />\n')
+  put('en/updates.md', '---\nlayout: page\ntitle: Daily updates\n---\n\n<UpdateLog />\n')
+  put('en/daily/README.md', '# Daily updates\n')
+  put('en/daily/2026-01-01.md', '# 2026-01-01\n\n- [SK-001 Example](../docs/skills/SK-001.md)\n')
+  put('en/docs/skills/SK-001.md', '# SK-001 | Example note\n\nCategory: Command line | Keywords: example.\n\nFirst recorded: 2026-01-01 | Last updated: 2026-01-01 | Last reviewed: 2026-01-01\n\n**Question:** Example question?\n')
+  put('en/docs/skill-index.md', '# Skill index\n\n## Command line\n\n- [SK-001 Example note](./skills/SK-001.md)\n')
+  put('examples/sources.example.json', JSON.stringify({ timeZone: 'UTC', sources: [] }, null, 2) + '\n')
+  put('examples/redact-rules.example.json', JSON.stringify({ forbiddenLiterals: [], forbiddenPatterns: [], allowedPaths: [] }, null, 2) + '\n')
   return dir
 }
 
 test('initLibrary dry-run previews actions without modifying files', t => {
-  const dir = cloneTemplate(t)
+  const dir = makeTemplate(t)
   const result = initLibrary(dir, { lang: 'zh', clearExamples: true, setupPrivate: true, dryRun: true })
   assert.ok(result.actions.length > 0)
   assert.equal(existsSync(join(dir, 'en')), true)
@@ -29,7 +42,7 @@ test('initLibrary dry-run previews actions without modifying files', t => {
 })
 
 test('initLibrary initializes zh-only clean library with 600 private templates and passes content check', t => {
-  const dir = cloneTemplate(t)
+  const dir = makeTemplate(t)
   const result = initLibrary(dir, {
     lang: 'zh',
     clearExamples: true,
@@ -47,7 +60,7 @@ test('initLibrary initializes zh-only clean library with 600 private templates a
 })
 
 test('initLibrary preserves bilingual structure and passes checkContent after clearing examples', t => {
-  const dir = cloneTemplate(t)
+  const dir = makeTemplate(t)
   initLibrary(dir, { lang: 'both', clearExamples: true, setupPrivate: false })
   assert.equal(existsSync(join(dir, 'en/index.md')), true)
   assert.equal(existsSync(join(dir, 'en/docs/skills/SK-001.md')), false)
