@@ -21,3 +21,19 @@ export function checkPlainMarkdown(source, file) {
 
   check(parser.parse(source, {}))
 }
+
+export function extractMarkdownLinks(source) {
+  const links = []
+  function walk(tokens, parentLine = null) {
+    for (const token of tokens) {
+      const line = token.map ? token.map[0] + 1 : parentLine
+      if (token.type === 'link_open') {
+        const href = token.attrGet('href')
+        if (href !== null) links.push({ href, line })
+      }
+      if (token.children) walk(token.children, line)
+    }
+  }
+  walk(parser.parse(source, {}))
+  return links
+}

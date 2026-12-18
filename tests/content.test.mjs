@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import MiniSearch from 'minisearch'
 import { parseSkill, readLibrary } from '../scripts/content.mjs'
-import { checkContent, checkPrivacy, loadPrivateRedactionRules } from '../scripts/check-content.mjs'
+import { checkContent, checkInternalLinks, checkPrivacy, loadPrivateRedactionRules } from '../scripts/check-content.mjs'
 import { syncSkillIndexes } from '../scripts/sync-index.mjs'
 import { searchNotes } from '../scripts/search-notes.mjs'
 import { tokenize } from '../.vitepress/search.mjs'
@@ -171,4 +171,49 @@ test('private redaction rules block custom terms without echoing secrets and enf
   chmodSync(rulesFile, 0o600)
   writeFileSync(rulesFile, JSON.stringify({ allowedPaths: ['/Users/alice'] }), { mode: 0o600 })
   assert.throws(() => loadPrivateRedactionRules(root), /受保护/)
+})
+
+test('internal link check catches dead links and excluded targets while allowing valid links and code examples', t => {
+  const root = mkdtempSync(join(tmpdir(), 'humblepen-links-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'docs/skills'), { recursive: true })
+  mkdirSync(join(root, 'daily'), { recursive: true })
+  writeFileSync(join(root, 'docs/skills/SK-001.md'), note('SK-001'))
+  writeFileSync(join(root, 'docs/website.md'), '# 站点说明\n')
+  syncSkillIndexes(root)
+
+  const dailyPath = join(root, 'daily/2026-12-17.md')
+  writeFileSync(dailyPath, [
+    '# 2026-12-17 技能更新',
+    '',
+    '- 新增 [SK-001](../docs/skills/SK-001.md#适用条件)，以及 `[忽略代码块](../missing.md)`。',
+    '- 参考 [外部文档](https://example.com/guide) 与 [页内锚点](#2026-12-17-技能更新)。',
+    '',
+    '```markdown',
+    '[围栏示例](../not-a-real-link.md)',
+    '```',
+    '',
+    '[返回技能清单](../docs/个人技能记录清单.md)',
+  ].join('\n') + '\n')
+  assert.equal(checkContent(root).notes, 1)
+
+  writeFileSync(dailyPath, '# 2026-12-17 技能更新\n\n- 新增 [SK-001](../docs/skills/SK-001.md)\n\n[返回技能清单](../个人技能记录清单.md)\n')
+  assert.throws(
+    () => checkContent(root),
+    /daily\/2026-12-17\.md:5:.*站内链接失效「\.\.\/个人技能记录清单\.md」/,
+  )
+
+  writeFileSync(dailyPath, '# 2026-12-17 技能更新\n\n- [维护文档](../docs/website.md)\n')
+  assert.throws(() => checkContent(root), /站内链接失效「\.\.\/docs\/website\.md」/)
+
+  const pages = new Set(['en/daily/2026-12-17.md', 'en/docs/skill-index.md'])
+  assert.doesNotThrow(() => checkInternalLinks('[Index](../docs/skill-index.md)', 'en/daily/2026-12-17.md', pages))
+  assert.throws(
+    () => checkInternalLinks('[Broken](../skill-index.md)', 'en/daily/2026-12-17.md', pages),
+    /en\/daily\/2026-12-17\.md:1:.*Dead internal link "\.\.\/skill-index\.md"/,
+  )
+  assert.throws(
+    () => checkInternalLinks('[Escape](../../../outside.md)', 'en/daily/2026-12-17.md', pages),
+    /Dead internal link/,
+  )
 })

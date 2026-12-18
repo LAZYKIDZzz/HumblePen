@@ -1,7 +1,8 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
-import { relative, resolve, sep } from 'node:path'
+import { posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { contentLocales, contentLocation, readLibrary } from './content.mjs'
+import { extractMarkdownLinks } from './markdown-policy.mjs'
 import { readSiteSources } from './site-policy.mjs'
 
 const protectedPathPrefixes = ['/users', '/home', '/srv', '/root']
@@ -128,8 +129,73 @@ function markdownFiles(directory) {
   })
 }
 
+function resolveInternalTargetCandidates(decoded, file) {
+  let normalized
+  if (decoded.startsWith('/')) {
+    let depth = 0
+    for (const segment of decoded.split('/')) {
+      if (!segment || segment === '.') continue
+      if (segment === '..') {
+        depth -= 1
+        if (depth < 0) return null
+      } else {
+        depth += 1
+      }
+    }
+    normalized = posix.normalize(decoded).replace(/^\/+/, '')
+  } else {
+    const directory = posix.dirname(file)
+    normalized = posix.normalize(directory === '.' ? decoded : `${directory}/${decoded}`)
+    if (normalized === '..' || normalized.startsWith('../')) return null
+  }
+  if (!normalized || normalized === '.') return ['index.md', 'README.md']
+  if (normalized.endsWith('/')) return [`${normalized}index.md`, `${normalized}README.md`]
+  if (normalized.endsWith('.md')) return [normalized]
+  if (normalized.endsWith('.html')) {
+    const stem = normalized.slice(0, -'.html'.length)
+    const candidates = [`${stem}.md`]
+    if (stem === 'index' || stem.endsWith('/index')) {
+      candidates.push(`${stem.slice(0, -'index'.length)}README.md`)
+    }
+    return candidates
+  }
+  return [`${normalized}.md`, `${normalized}/index.md`, `${normalized}/README.md`]
+}
+
+export function checkInternalLinks(source, file, sitePages) {
+  const pages = sitePages instanceof Set ? sitePages : new Set(sitePages)
+  const english = contentLocation(file).locale === 'en'
+  for (const { href, line } of extractMarkdownLinks(source)) {
+    const trimmed = href.trim()
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
+      continue
+    }
+    const rawPath = trimmed.split('#')[0].split('?')[0]
+    if (!rawPath) continue
+    let decoded
+    try {
+      decoded = decodeURIComponent(rawPath)
+    } catch {
+      const location = line ? `${file}:${line}` : file
+      const message = english
+        ? `Invalid internal link "${rawPath}".`
+        : `站内链接编码无效「${rawPath}」。`
+      throw new Error(`${location}: ${message}`)
+    }
+    const candidates = resolveInternalTargetCandidates(decoded, file)
+    if (!candidates || !candidates.some(candidate => pages.has(candidate))) {
+      const location = line ? `${file}:${line}` : file
+      const message = english
+        ? `Dead internal link "${decoded}". Target page does not exist in site content.`
+        : `站内链接失效「${decoded}」，目标页面不存在或未纳入站点构建。`
+      throw new Error(`${location}: ${message}`)
+    }
+  }
+}
+
 export function checkContent(root) {
-  readSiteSources(root)
+  const { pages } = readSiteSources(root)
+  const sitePages = new Set(pages)
   const privateRules = loadPrivateRedactionRules(root)
   let notes = 0, documents = 0
   for (const [locale, { prefix, index }] of Object.entries(contentLocales)) {
@@ -166,7 +232,14 @@ export function checkContent(root) {
           if (!known.has(id)) throw new Error(name + ': missing note ' + id + ' in this language.')
         }
       }
+      if (sitePages.has(name)) checkInternalLinks(source, name, sitePages)
       documents += 1
+    }
+  }
+  for (const page of pages) {
+    const { path: localizedPath } = contentLocation(page)
+    if (!localizedPath.startsWith('docs/') && !localizedPath.startsWith('daily/')) {
+      checkInternalLinks(readFileSync(resolve(root, page), 'utf8'), page, sitePages)
     }
   }
   return { notes, documents }

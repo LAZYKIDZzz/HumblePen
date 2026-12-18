@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { TextDecoder } from 'node:util'
-import { checkPrivacy, loadPrivateRedactionRules } from './check-content.mjs'
+import { checkInternalLinks, checkPrivacy, loadPrivateRedactionRules } from './check-content.mjs'
 import { checkPlainMarkdown } from './markdown-policy.mjs'
 import { contentLocales, contentLocation, parseSkill, skillPage } from './content.mjs'
-import { isSearchPage } from './site-policy.mjs'
+import { isSearchPage, isSitePage } from './site-policy.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 
@@ -20,6 +20,7 @@ function check() {
     const separator = record.indexOf('\t')
     return [record.slice(separator + 1), record.slice(0, 6)]
   }))
+  const stagedSitePages = new Set([...modes.keys()].filter(isSitePage))
   const decoder = new TextDecoder('utf-8', { fatal: true })
   let count = 0
   for (let i = 0; i < changes.length - 1; i += 2) {
@@ -31,6 +32,7 @@ function check() {
     const source = decoder.decode(git('show', ':' + path))
     checkPrivacy(source, path, privateRules)
     checkPlainMarkdown(source, path)
+    checkInternalLinks(source, path, stagedSitePages)
     if (skillPage.test(localizedPath)) parseSkill(source, path.split('/').at(-1), locale)
     count += 1
   }
